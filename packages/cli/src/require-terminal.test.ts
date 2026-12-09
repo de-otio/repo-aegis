@@ -207,6 +207,15 @@ describe("requireTerminal", () => {
     assert.match(error, /open a fresh terminal window/);
   });
 
+  it("the KIRO_SESSION_ID refusal names Kiro and the way out", () => {
+    const r = run({ stderrIsTTY: true, ancestry: PERSON, env: { KIRO_SESSION_ID: "sess_x" } });
+    assert.equal(r.exitCode, 2);
+    const { error } = JSON.parse(r.stderr) as { error: string };
+    assert.match(error, /belongs to a Kiro agent session \(KIRO_SESSION_ID is set\)/);
+    assert.doesNotMatch(error, /CLAUDECODE/);
+    assert.match(error, /open a fresh terminal window/);
+  });
+
   it("refuses a chain with no positive root and says why", () => {
     const r = run({ stderrIsTTY: true, ancestry: DETACHED_PTY });
     assert.equal(r.exitCode, 2);

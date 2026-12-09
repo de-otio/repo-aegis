@@ -61,7 +61,7 @@ interface Result {
 
 function childEnv(w: World, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, REPO_AEGIS_HOME: w.home, REPO_AEGIS_VISIBILITY_LOOKUP: "0", TMPDIR: w.tmp, ...extra };
-  for (const k of ["REPO_AEGIS_EGRESS_HUMAN", "REPO_AEGIS_ASSUME_PUBLIC", "REPO_AEGIS_PIN_FALLBACK", "SANDBOX_RUNTIME", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"]) {
+  for (const k of ["REPO_AEGIS_EGRESS_HUMAN", "REPO_AEGIS_ASSUME_PUBLIC", "REPO_AEGIS_PIN_FALLBACK", "SANDBOX_RUNTIME", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "KIRO_SESSION_ID"]) {
     if (!(k in extra)) delete env[k];
   }
   for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "DOCKER_HTTPS_PROXY", "DOCKER_HTTP_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy", "docker_https_proxy", "docker_http_proxy"]) {

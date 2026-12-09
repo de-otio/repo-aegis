@@ -878,8 +878,9 @@ of which is proof:
   command is re-parented to init, where no ancestry check sees an agent above
   it.
 - The CLI **reads the process ancestry**. For `approve` and the owner adds,
-  stderr must be a TTY, no agent host (`claude`, `codex`, `gemini`) or pty
-  wrapper may sit above the process, `CLAUDECODE=1` must not be set, and the
+  stderr must be a TTY, no agent host (`claude`, `codex`, `gemini`, `kiro-cli`) or pty
+  wrapper may sit above the process, no agent environment (`CLAUDECODE=1`, Kiro's
+  `KIRO_SESSION_ID`) may be set, and the
   chain must reach a login session, `sshd`, a terminal emulator or an attached
   multiplexer. If the chain cannot be read (no `ps`, as in an agent's sandbox)
   the answer is "not a person". Rules g and h make the opposite choice for an

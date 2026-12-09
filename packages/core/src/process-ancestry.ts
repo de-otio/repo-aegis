@@ -24,7 +24,7 @@
 // /dev/null <cmd>`, `unbuffer`, `expect`, `python -c 'import pty…'`, `socat …
 // pty` and `ssh -tt localhost` give an agent's child a pty. This module reads
 // the parent-process chain and says whether
-//   - an AGENT HOST (Claude Code, Codex, Gemini CLI) or a PTY WRAPPER sits above
+//   - an AGENT HOST (Claude Code, Codex, Gemini CLI, Kiro) or a PTY WRAPPER sits above
 //     this process (the terminal is not a person's), and
 //   - the chain reaches a POSITIVE ROOT: a login session, sshd, a terminal
 //     emulator, or a tmux/screen server with an attached client. A chain that
@@ -107,7 +107,7 @@ export type AncestryVerdict =
       kind: "agent";
       /** A fixed, content-free label such as `claude` or `script`. */
       ancestor: string;
-      /** `env` when the signal was the Claude Code environment (`CLAUDECODE=1`), not a process in the chain. */
+      /** `env` when the signal was an agent's environment (`CLAUDECODE=1`, `KIRO_SESSION_ID`), not a process in the chain. */
       via?: "env";
     }
   /** A complete chain that reaches init without a login session, terminal emulator or attached multiplexer. */
@@ -130,8 +130,16 @@ function normalise(read: ReturnType<AncestryReader>): AncestryChain {
 // Classification (pure)
 // ---------------------------------------------------------------------------
 
-/** Agent hosts, matched on the process name or argv[0]. */
-const AGENT_HOST_NAMES = new Set(["claude", "claude-code", "codex", "gemini", "gemini-cli"]);
+/**
+ * Agent hosts, matched on the process name or argv[0]. `kiro-cli` (and its chat child) is Kiro's agent; the Kiro IDE
+ * itself (`Kiro`, `Kiro Helper …`) is NOT one: a person's own Kiro terminal runs under it (see TERMINAL_EMULATORS).
+ */
+const AGENT_HOST_NAMES = new Set(["claude", "claude-code", "codex", "gemini", "gemini-cli", "kiro-cli", "kiro-cli-chat"]);
+
+/** The fixed label for an {@link AGENT_HOST_NAMES} entry. */
+function hostLabel(n: string): string {
+  return n.startsWith("gemini") ? "gemini" : n.startsWith("claude") ? "claude" : n.startsWith("kiro") ? "kiro" : n;
+}
 
 /** Interpreters a JavaScript agent host (npm install) runs under. */
 const JS_RUNTIMES = new Set(["node", "nodejs", "bun", "deno"]);
@@ -174,7 +182,7 @@ function hostFromScript(arg: string): string | null {
   const m = AGENT_HOST_PATH_RE.exec(arg);
   if (m !== null) return m[0].includes("codex") ? "codex" : m[0].includes("gemini") ? "gemini" : "claude";
   const b = lowerBase(arg).replace(/\.(?:m?js|cjs)$/, "");
-  if (AGENT_HOST_NAMES.has(b)) return b.startsWith("gemini") ? "gemini" : b.startsWith("claude") ? "claude" : b;
+  if (AGENT_HOST_NAMES.has(b)) return hostLabel(b);
   return null;
 }
 
@@ -182,7 +190,7 @@ function hostFromScript(arg: string): string | null {
 export function classifyAncestor(info: AncestorInfo): string | null {
   const names = namesOf(info);
   for (const n of names) {
-    if (AGENT_HOST_NAMES.has(n)) return n.startsWith("gemini") ? "gemini" : n.startsWith("claude") ? "claude" : n;
+    if (AGENT_HOST_NAMES.has(n)) return hostLabel(n);
   }
   for (const n of names) {
     if (PTY_WRAPPER_NAMES.has(n)) return n;
@@ -214,11 +222,20 @@ export function classifyAncestor(info: AncestorInfo): string | null {
   return null;
 }
 
-/** `CLAUDECODE=1` / `CLAUDE_CODE_ENTRYPOINT`: the environment Claude Code gives its commands. A positive agent signal only; never evidence of a person. */
+/**
+ * The environment an agent host gives its commands. A positive agent signal only; never evidence of a person.
+ *   - Claude Code: `CLAUDECODE=1` / `CLAUDE_CODE_ENTRYPOINT`.
+ *   - Kiro: `KIRO_SESSION_ID`, which the Kiro agent sets on the commands it spawns (its shell runner, background
+ *     processes and the ACP terminals it asks the IDE for), never on a terminal a person opens in the Kiro IDE.
+ *     `TERM_PROGRAM=kiro` and `__CFBundleIdentifier=dev.kiro.desktop` are set in a person's Kiro terminal too,
+ *     so they are NOT signals.
+ */
 export function agentEnvSignal(env: NodeJS.ProcessEnv): string | null {
   if (env["CLAUDECODE"] === "1") return "claude";
   const entry = env["CLAUDE_CODE_ENTRYPOINT"];
   if (entry !== undefined && entry !== "") return "claude";
+  const kiro = env["KIRO_SESSION_ID"];
+  if (kiro !== undefined && kiro !== "") return "kiro";
   return null;
 }
 
@@ -263,6 +280,9 @@ const TERMINAL_EMULATORS: ReadonlyArray<readonly [name: RegExp, label: string]> 
   [/^terminal$/, "Terminal"],
   [/^iterm/, "iTerm2"],
   [/^(?:code|electron|code helper.*|cursor.*|code - insiders.*)$/, "VS Code"],
+  // The Kiro IDE (a VS Code fork): a person's integrated terminal runs under `Kiro Helper` (the pty host). Its agent's
+  // commands run there too, but carry KIRO_SESSION_ID, which is read before any root.
+  [/^(?:kiro|kiro helper.*)$/, "Kiro"],
   [/^wezterm/, "WezTerm"],
   [/^alacritty$/, "Alacritty"],
   [/^kitty$/, "kitty"],
