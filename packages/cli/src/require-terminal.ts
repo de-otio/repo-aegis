@@ -15,8 +15,8 @@
 // pty wrapper (`script`, `unbuffer`, `expect`, `python -c 'import pty…'`,
 // `ssh -tt localhost`) gives an agent's child a terminal. So `isHumanTerminal()`
 // below also reads the process chain (core/process-ancestry.ts) and says no when
-//   - an agent host (`claude`, `codex`, `gemini`) or a pty wrapper sits above
-//     this process, or the Claude Code environment (`CLAUDECODE=1`) is set; or
+//   - an agent host (`claude`, `codex`, `gemini`, `kiro`) or a pty wrapper sits above
+//     this process, or an agent's environment (`CLAUDECODE=1`, `KIRO_SESSION_ID`) is set; or
 //   - the chain does not reach a POSITIVE ROOT (a login session, sshd, a terminal
 //     emulator, an attached tmux/screen): a pty re-parented to launchd by a
 //     double fork + `setsid` ends at init through a bare interpreter; or
@@ -104,6 +104,13 @@ export function isHumanTerminal(opts: HumanTerminalOptions = {}): boolean {
 /** The sentence added to a refusal when a terminal IS attached but is not trusted. */
 function ancestryNote(v: TerminalVerdict): string {
   if (v.human || v.why === "no-tty") return "";
+  if (v.why === "agent-ancestor" && v.via === "env" && v.ancestor === "kiro") {
+    return (
+      " A terminal is attached, but the environment says this shell belongs to a Kiro agent session " +
+      "(KIRO_SESSION_ID is set). Kiro sets it only on the commands its agent runs. If this is your own terminal, " +
+      "open a fresh terminal window (or unset KIRO_SESSION_ID in this shell) and run it there."
+    );
+  }
   if (v.why === "agent-ancestor" && v.via === "env") {
     return (
       " A terminal is attached, but the environment says this shell belongs to Claude Code (CLAUDECODE=1 or " +

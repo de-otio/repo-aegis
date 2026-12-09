@@ -556,8 +556,9 @@ the egress guard's rule h refuses a publish to an owner that is not
 registered, so an agent that could register owners would undo the guard
 (issue #151). The command therefore refuses with `OWNER_ADD_NEEDS_TTY` (exit
 2) unless stderr is a TTY **and** the terminal is a person's: no agent host
-(`claude`, `codex`, `gemini`) or pty wrapper may sit above the process,
-`CLAUDECODE=1` must not be set, and the process chain must reach a login
+(`claude`, `codex`, `gemini`, `kiro-cli`) or pty wrapper may sit above the process,
+no agent environment (`CLAUDECODE=1`, `CLAUDE_CODE_ENTRYPOINT`, Kiro's
+`KIRO_SESSION_ID`) may be set, and the process chain must reach a login
 session, `sshd`, a terminal emulator or an attached tmux/screen. If the chain
 cannot be read (no `ps`, as in an agent's sandbox) the answer is "not a
 person". `REPO_AEGIS_EGRESS_HUMAN` and `REPO_AEGIS_WAIVE_NONINTERACTIVE` are
@@ -1448,7 +1449,7 @@ refuses every non-interactive egress that has a destination.
 
 "Human present" is a TTY on stderr — stdin is often a pipe even for a
 person, so it is never the signal — that no agent host or pty wrapper sits
-above in the process chain (and `CLAUDECODE=1` does not say otherwise), or
+above in the process chain (and no agent environment, `CLAUDECODE=1` or Kiro's `KIRO_SESSION_ID`, says otherwise), or
 `REPO_AEGIS_EGRESS_HUMAN=1`, a documented human-only escape with the same
 contract as `REPO_AEGIS_WAIVE_NONINTERACTIVE`: an agent never sets it, and
 setting it is a visible act in any transcript. For rules g and h a chain that
@@ -1863,7 +1864,7 @@ The pre-push hook adds `AGENT_PUSH_NEEDS_APP`: with no person present, an owner 
 ### `repo-aegis approve <org>/<repo> | <org>/* | * [--ref <ref>] [--ttl <duration>] [--note <text>]`, `approve --list`, `approve --revoke <id|all|prompt>`
 
 The human's side of rule g. Minting **requires a TTY on stderr that is a
-person's** (no agent host or pty wrapper above the process, no `CLAUDECODE=1`,
+person's** (no agent host or pty wrapper above the process, no `CLAUDECODE=1` or `KIRO_SESSION_ID`,
 a chain that reaches a login session, `sshd`, a terminal emulator or an
 attached multiplexer) and does not honour `REPO_AEGIS_EGRESS_HUMAN` — so an
 agent cannot mint its own approval (`APPROVE_NEEDS_TTY`, exit 2). A live

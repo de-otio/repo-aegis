@@ -33,6 +33,7 @@ describe("facts every entry point reads the same way", () => {
     assert.equal(sandboxGuess({ SANDBOX_RUNTIME: "1", CLAUDECODE: "1" }), "claude-sandbox");
     assert.equal(sandboxGuess({ CLAUDECODE: "1" }), "agent-no-sandbox");
     assert.equal(sandboxGuess({ CLAUDE_CODE_ENTRYPOINT: "cli" }), "agent-no-sandbox");
+    assert.equal(sandboxGuess({ KIRO_SESSION_ID: "sess_x" }), "agent-no-sandbox");
     assert.equal(sandboxGuess({ SANDBOX_RUNTIME: "" }), "none");
     assert.equal(sandboxGuess({}), "none");
   });

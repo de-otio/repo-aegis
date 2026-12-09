@@ -59,6 +59,16 @@ describe("classifyAncestor", () => {
     assert.equal(classifyAncestor(proc(2, 1, "x", ["/Users/me/.local/bin/claude", "--resume"])), "claude");
   });
 
+  it("kiro-cli (and its chat child) is an agent host; the Kiro IDE is not", () => {
+    assert.equal(classifyAncestor(proc(2, 1, "kiro-cli", ["/Users/me/.local/bin/kiro-cli", "acp"])), "kiro");
+    assert.equal(classifyAncestor(proc(2, 1, "kiro-cli-chat", ["kiro-cli-chat", "chat"])), "kiro");
+    assert.equal(classifyAncestor(proc(2, 1, "x", ["/Users/me/.local/bin/kiro-cli", "chat"])), "kiro");
+    // The IDE and its helpers host a person's own terminal: never an agent by name.
+    assert.equal(classifyAncestor(proc(2, 1, "Kiro", ["/Applications/Kiro.app/Contents/MacOS/Kiro"], "/Applications/Ki")), null);
+    assert.equal(classifyAncestor(proc(2, 1, "Kiro Helper", ["/Applications/Kiro.app/Contents/Frameworks/Kiro"], "/Applications/Ki")), null);
+    assert.equal(classifyAncestor(proc(2, 1, "kiro")), null);
+  });
+
   it("an npm-installed host runs under node, bun or deno (M2: path, basename of argv[1], realpath)", () => {
     for (const [argv, label] of [
       [["node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"], "claude"],
@@ -129,9 +139,16 @@ describe("agentEnvSignal (M2)", () => {
     assert.equal(agentEnvSignal({ CLAUDECODE: "1" }), "claude");
     assert.equal(agentEnvSignal({ CLAUDE_CODE_ENTRYPOINT: "cli" }), "claude");
   });
+  it("KIRO_SESSION_ID (set by the Kiro agent on the commands it spawns) is a positive agent signal", () => {
+    assert.equal(agentEnvSignal({ KIRO_SESSION_ID: "sess_00000000-0000-0000-0000-000000000000" }), "kiro");
+  });
   it("their absence says nothing", () => {
     assert.equal(agentEnvSignal({}), null);
     assert.equal(agentEnvSignal({ CLAUDECODE: "0", CLAUDE_CODE_ENTRYPOINT: "" }), null);
+    assert.equal(agentEnvSignal({ KIRO_SESSION_ID: "" }), null);
+  });
+  it("what a person's own Kiro terminal also has is not a signal", () => {
+    assert.equal(agentEnvSignal({ TERM_PROGRAM: "kiro", TERM_PROGRAM_VERSION: "1.6.42", __CFBundleIdentifier: "dev.kiro.desktop" }), null);
   });
 });
 
@@ -162,6 +179,9 @@ describe("positive roots (H2a)", () => {
     ["iTerm2", proc(2, 1, "iTerm2", ["/Applications/iTerm.app/Contents/MacOS/iTerm2"], "/Applications/iTerm.app/Contents/MacOS/iTerm2")],
     ["VS Code", proc(2, 1, "Code Helper (Plu", ["/Applications/Visual", "Studio", "Code.app/x/Code", "Helper", "(Plugin)"], "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)")],
     ["VS Code", proc(2, 1, "Electron", ["/Applications/Visual"], "/Applications/Visual Studio Code.app/Contents/MacOS/Electron")],
+    ["Kiro", proc(2, 1, "Kiro Helper", ["/Applications/Kiro.app/Contents/Frameworks/Kiro"], "/Applications/Kiro.app/Contents/Frameworks/Kiro Helper.app/Contents/MacOS/Kiro Helper")],
+    ["Kiro", proc(2, 1, "Kiro Helper (Plu", ["/Applications/Kiro.app/Contents/Frameworks/Kiro"], "/Applications/Kiro.app/Contents/Frameworks/Kiro Helper (Plugin).app/Contents/MacOS/Kiro Helper (Plugin)")],
+    ["Kiro", proc(2, 1, "Kiro", ["/Applications/Kiro.app/Contents/MacOS/Kiro"], "/Applications/Kiro.app/Contents/MacOS/Kiro")],
     ["WezTerm", proc(2, 1, "wezterm-gui", ["wezterm-gui"], "/Applications/WezTerm.app/Contents/MacOS/wezterm-gui")],
     ["Alacritty", proc(2, 1, "alacritty", ["alacritty"], "/Applications/Alacritty.app/Contents/MacOS/alacritty")],
     ["kitty", proc(2, 1, "kitty", ["kitty"], "/Applications/kitty.app/Contents/MacOS/kitty")],
@@ -400,6 +420,30 @@ describe("checkTerminal — the entry point both gates use", () => {
 
   it("the Claude Code environment is an agent signal, even over a person-looking chain", () => {
     assert.deepEqual(run({ ancestry: () => PERSON, env: { CLAUDECODE: "1" } }), { kind: "agent", ancestor: "claude", via: "env" });
+  });
+
+  // A shell in the Kiro IDE: zsh under the pty host `Kiro Helper`, under the app.
+  const KIRO_TERMINAL = [
+    proc(5, 4, "zsh", ["/bin/zsh", "-il"], "/bin/zsh"),
+    proc(4, 3, "Kiro Helper", ["/Applications/Kiro.app/Contents/Frameworks/Kiro"], "/Applications/Kiro.app/Contents/Frameworks/Kiro Helper.app/Contents/MacOS/Kiro Helper"),
+    proc(3, 1, "Kiro", ["/Applications/Kiro.app/Contents/MacOS/Kiro"], "/Applications/Kiro.app/Contents/MacOS/Kiro"),
+  ];
+  it("a person's own Kiro terminal is clear, rooted at the Kiro app", () => {
+    assert.deepEqual(run({ ancestry: () => KIRO_TERMINAL, env: { TERM_PROGRAM: "kiro" } }), { kind: "clear", root: "Kiro" });
+  });
+  it("the Kiro agent's shell (same chain, KIRO_SESSION_ID set) is an agent", () => {
+    assert.deepEqual(run({ ancestry: () => KIRO_TERMINAL, env: { TERM_PROGRAM: "kiro", KIRO_SESSION_ID: "sess_x" } }), {
+      kind: "agent",
+      ancestor: "kiro",
+      via: "env",
+    });
+  });
+  it("KIRO_SESSION_ID decides even when the chain cannot be read (a sandboxed Kiro agent shell)", () => {
+    assert.deepEqual(run({ ancestry: () => null, env: { KIRO_SESSION_ID: "sess_x" } }), { kind: "agent", ancestor: "kiro", via: "env" });
+  });
+  it("a Kiro app outside a root-owned application directory is not a root", () => {
+    const fake = KIRO_TERMINAL.map(p => (p.exe?.startsWith("/Applications/") ? { ...p, exe: p.exe.replace("/Applications/", "/Users/me/") } : p));
+    assert.deepEqual(run({ ancestry: () => fake }), { kind: "unrooted" });
   });
 
   it("a person-looking environment never makes an agent chain clear", () => {

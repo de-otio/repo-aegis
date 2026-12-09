@@ -38,10 +38,10 @@ export function cliVersion(): string {
   return cachedVersion;
 }
 
-/** `claude-sandbox` when SANDBOX_RUNTIME is set; `agent-no-sandbox` for a Claude Code session without it; else `none`. */
+/** `claude-sandbox` when SANDBOX_RUNTIME is set; `agent-no-sandbox` for a Claude Code or Kiro agent session without it; else `none`. */
 export function sandboxGuess(env: NodeJS.ProcessEnv = process.env): DecisionSandboxGuess {
   if ((env["SANDBOX_RUNTIME"] ?? "") !== "") return "claude-sandbox";
-  if ((env["CLAUDECODE"] ?? "") !== "" || (env["CLAUDE_CODE_ENTRYPOINT"] ?? "") !== "") return "agent-no-sandbox";
+  if ((env["CLAUDECODE"] ?? "") !== "" || (env["CLAUDE_CODE_ENTRYPOINT"] ?? "") !== "" || (env["KIRO_SESSION_ID"] ?? "") !== "") return "agent-no-sandbox";
   return "none";
 }
 

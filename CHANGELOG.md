@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-09
+
+### Added
+
+- **Kiro is an agent host.** In a Kiro agent session every `gh` call through the shim was refused as
+  `GH_IDENTITY_PRESENCE_UNKNOWN`, approvals included, because nothing in its environment or process chain was
+  recognised. `KIRO_SESSION_ID`, which the Kiro agent sets on the commands it runs (and never on a terminal a
+  person opens in the Kiro IDE), is now an agent signal like `CLAUDECODE=1`, and `kiro-cli` is an agent host by
+  process name. A Kiro agent's `gh` call is therefore judged as an agent's: `GH_IDENTITY_WRITE_NEEDS_HUMAN`, an
+  approval, or the mapped agent identity. `approve`, `pause` and the owner adds refuse there, naming
+  `KIRO_SESSION_ID`. `TERM_PROGRAM=kiro` is not a signal: a person's Kiro terminal has it too.
+- **A person's own terminal in the Kiro IDE is a person's.** The Kiro app (`Kiro`, `Kiro Helper …`, under a
+  root-owned `/Applications/Kiro.app`) counts as a terminal-emulator root, as VS Code does, so a person there is no
+  longer "undeterminable".
+
 ## [0.17.0] - 2026-11-18
 
 ### Changed
