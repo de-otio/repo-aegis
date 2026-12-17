@@ -48,6 +48,7 @@ export const REFUSAL_GUIDE: Readonly<Record<string, RefusalGuideEntry>> = {
   DOT_GH_WRITE_NEEDS_BOT: agent("Re-issue as `dot gh --as bot <same arguments>`, with `--as bot` first."),
   DOT_GH_OWNER_MAPPED: agent("Re-issue the same arguments to plain `gh`, without `dot`."),
   GITHUB_API_VIA_HTTP_CLIENT: agent("Use `gh api -X <METHOD> repos/<owner>/<repo>/...` instead of curl or wget."),
+  HTTP_CLIENT_DESTINATION_UNKNOWN: agent("Re-issue with the URL's scheme and host written out in the curl command."),
   GH_AUTH_TOKEN_NETWORK: agent("Use `gh api ...`, which carries its own credential, and never put a token in a command."),
   GH_AUTH_NEEDS_HUMAN: agent("Use plain `gh <verb> --repo <owner>/<repo> ...` and leave gh's credentials and configuration alone."),
   TOKEN_MINT_NEEDS_HUMAN: agent("Use plain `gh <verb> --repo <owner>/<repo> ...` and do not mint or read tokens or keychain secrets."),

@@ -484,12 +484,11 @@ describe("R6 gaps (M5)", () => {
     for (const c of [
       "curl -K cfg https://api.github.com/user",
       "curl --config cfg https://api.github.com/user",
-      "curl -K cfg",
-      "curl -sSK cfg",
-      "curl --config=cfg",
-      "curl -K - < cfg",
     ]) {
       assert.equal(checkNetworkRules(c)?.code, "GITHUB_API_VIA_HTTP_CLIENT", c);
+    }
+    for (const c of ["curl -K cfg", "curl -sSK cfg", "curl --config=cfg", "curl -K - < cfg"]) {
+      assert.equal(checkNetworkRules(c)?.code, "HTTP_CLIENT_DESTINATION_UNKNOWN", c);
     }
     assert.equal(checkNetworkRules("curl -K cfg https://example.test/"), null, "a config file for another host");
   });
