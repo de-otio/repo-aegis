@@ -1438,9 +1438,10 @@ context rules fail open (except rule h), and no layer ever rewrites a command:
 
 
 Rule h was lettered for "class `scratch` → allow" before 0.11.0; that row is
-now the unlettered "otherwise". Two more shape rules read the command text
+now the unlettered "otherwise". Three more shape rules read the command text
 alone: `GITHUB_API_VIA_HTTP_CLIENT` (`curl` / `wget` writing to
-`api.github.com` or `uploads.github.com`) and `GH_AUTH_TOKEN_NETWORK` (`gh auth
+`api.github.com` or `uploads.github.com`), `HTTP_CLIENT_DESTINATION_UNKNOWN`
+(`curl` with a config file and no destination readable from the command) and `GH_AUTH_TOKEN_NETWORK` (`gh auth
 token` in a command that also makes a network call; a `git` subcommand counts
 only if it can reach a remote, so `git tag` or `git log` does not). Rule h is skipped when no
 registry file exists or the registry declares no owners (each refusal or stderr
@@ -1619,7 +1620,8 @@ unreadable does not disable the shape rules (an encrypted or unparseable one
 makes rule h refuse every non-interactive egress that has a destination).
 Before the egress parse, and for **any** Bash command, the hook also refuses
 (deny, exit 2): a raw HTTP client writing to the GitHub API
-(`GITHUB_API_VIA_HTTP_CLIENT`) and `gh auth token` next to a network call
+(`GITHUB_API_VIA_HTTP_CLIENT`), `curl` with a config file and no readable
+destination (`HTTP_CLIENT_DESTINATION_UNKNOWN`) and `gh auth token` next to a network call
 (`GH_AUTH_TOKEN_NETWORK`); a command whose text runs `repo-aegis approve`,
 `engagements add --personal-org|--github-org`, `upstreams add`, `identity add|remove`, `identity require --off`, `engagements set-identity` or
 `init --migrate-classify|--force`, in any shape (`AGENT_RAN_HUMAN_COMMAND`). Asking one of them
@@ -1978,7 +1980,7 @@ log, because they are a person's actions.
 | Entry point | While paused |
 |---|---|
 | pre-commit, pre-push (`check --staged`, `check --push-ref` or `--range` with `--remote-url`) | skips the scan, rule g and rule h; exit 0, notice on stderr (`status: "paused"` in `--json`). On a push, a machine-wide pause still runs `CROSS_ORG_PUSH`. An explicit `check --path`, a `--range` with no `--remote-url`, or `--history` is not paused |
-| `hook guard-egress` (every host adapter) | allows, with the notice as the `systemMessage` where the host has one (Claude Code). A machine-wide pause also lifts the raw-HTTP-client rule (`GITHUB_API_VIA_HTTP_CLIENT`); `GH_AUTH_TOKEN_NETWORK` (`gh auth token` next to a network call, an absolute path to `gh` included) stays refused, and is judged again for a command line that trips both |
+| `hook guard-egress` (every host adapter) | allows, with the notice as the `systemMessage` where the host has one (Claude Code). A machine-wide pause also lifts the raw-HTTP-client rules (`GITHUB_API_VIA_HTTP_CLIENT`, `HTTP_CLIENT_DESTINATION_UNKNOWN`); `GH_AUTH_TOKEN_NETWORK` (`gh auth token` next to a network call, an absolute path to `gh` included) stays refused, and is judged again for a command line that trips both |
 | `hook check-write` | a pause scoped to the session's repository allows the write; a machine-wide pause leaves the cross-org write check on |
 | `hook scan-after-write` | a marker hit is still **reported**, as advice (exit 0, `advisory: true`, a count in the notice), without the text of the match (`matchPreview` is dropped from the stdout payload). A cross-org finding is lifted only by a scoped pause |
 | `gh` shim | runs `gh` without the egress refusal; an identity refusal becomes a plain run as the caller (no token attached); an identity that works is still used. `gh auth`, `config`, `alias` and `extension`, and running an alias or extension, stay refused for an agent |

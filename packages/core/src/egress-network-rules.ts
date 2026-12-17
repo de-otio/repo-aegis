@@ -6,19 +6,23 @@
 //
 //   - GITHUB_API_VIA_HTTP_CLIENT: `curl` / `wget` against `api.github.com` or `uploads.github.com` with a
 //     write method (`-X POST|PUT|PATCH|DELETE`) or a data flag. A raw HTTP client reaches any owner and the
-//     guard cannot name it.
+//     guard cannot name it. The destination is read through this line's own variables and functions
+//     (egress-http-destination.ts).
+//   - HTTP_CLIENT_DESTINATION_UNKNOWN: `curl` with a config file (`-K`, `--config`) and no destination that can be
+//     read from the command line. The file can carry the URL, the method and the body, so it may be that API.
 //   - GH_AUTH_TOKEN_NETWORK: `gh auth token` in a command line that also makes a network call. The token
 //     goes to whatever receives it. A `git` subcommand that only works on the local repository (`tag`,
 //     `log`, `status`, …) is not a network call; every other git invocation is.
 //
-// Both are shape rules: they read the command text only, need no registry, and no approval lifts them. This
+// All are shape rules: they read the command text only, need no registry, and no approval lifts them. This
 // is a speed bump, not a proof (an interpreter's `-c` text or a script can still do both); the plan names it
 // so nobody assumes coverage. The functions are pure, total and return a ready-made five-part refusal.
 
 import { commandFacts, ghCommandWords, simpleCommands, type CommandFact, type SimpleCommand } from "./egress-intent.js";
+import { resolvedHttpCalls, type HttpCall } from "./egress-http-destination.js";
 import { refusal } from "./refusal.js";
 
-export type NetworkRuleCode = "GITHUB_API_VIA_HTTP_CLIENT" | "GH_AUTH_TOKEN_NETWORK";
+export type NetworkRuleCode = "GITHUB_API_VIA_HTTP_CLIENT" | "HTTP_CLIENT_DESTINATION_UNKNOWN" | "GH_AUTH_TOKEN_NETWORK";
 
 export interface NetworkRuleHit {
   code: NetworkRuleCode;
@@ -116,17 +120,26 @@ function httpieWrites(args: readonly string[]): boolean {
   return false;
 }
 
+/** Whether an HTTP client's arguments write. A curl config file can carry the method and the body, so it counts. */
+function clientWrites(cmd: string, args: readonly string[]): boolean {
+  if (cmd === "curl") return curlUsesConfig(args) || curlWrites(args);
+  if (cmd === "wget") return wgetWrites(args);
+  return HTTPIE_COMMANDS.has(cmd) && httpieWrites(args);
+}
+
+/** A write whose own words name the GitHub API, as written. */
 function writesGithubApi(c: SimpleCommand): boolean {
-  const hostPresent = c.args.some(a => GITHUB_API_HOST_RE.test(a));
-  if (c.cmd === "curl") {
-    // A config file can carry the URL and the body: with no URL on the command line it may be this API.
-    if (curlUsesConfig(c.args) && (hostPresent || !c.args.some(a => /^[a-z][a-z0-9+.-]*:\/\//i.test(a)))) return true;
-    return hostPresent && curlWrites(c.args);
-  }
-  if (!hostPresent) return false;
-  if (c.cmd === "wget") return wgetWrites(c.args);
-  if (HTTPIE_COMMANDS.has(c.cmd)) return httpieWrites(c.args);
-  return false;
+  return c.args.some(a => GITHUB_API_HOST_RE.test(a)) && clientWrites(c.cmd, c.args);
+}
+
+/** A write that names the GitHub API once this line's variables and function arguments are filled in. */
+function resolvesToGithubWrite(c: HttpCall): boolean {
+  return c.destination === "github-api" && c.argVariants.some(args => clientWrites(c.cmd, args));
+}
+
+/** curl with a config file and no destination on the command line: the file may name the GitHub API. */
+function hidesDestination(c: HttpCall): boolean {
+  return c.cmd === "curl" && c.destination === "unknown" && c.argVariants.some(curlUsesConfig);
 }
 
 /** Programs that open a network connection of their own. `git` is judged by its subcommand instead. */
@@ -220,17 +233,20 @@ function readsGhToken(c: SimpleCommand): boolean {
 }
 
 /**
- * R6: the refusal for a command line that sends a write to the GitHub API with a raw HTTP client, or reads
- * the gh token in a line that also makes a network call; null when it does neither. Pure; never throws.
+ * R6: the refusal for a command line that sends a write to the GitHub API with a raw HTTP client, runs curl from
+ * a config file with no readable destination, or reads the gh token in a line that also makes a network call; null
+ * when it does none of these. Pure; never throws.
  */
 export function checkNetworkRules(command: string, opts: { skipApiWrite?: boolean } = {}): NetworkRuleHit | null {
   // Cheap exit: almost every command mentions neither.
   if (!/github\.com|auth|credential|(?:^|\s)-[A-Za-z]*K|--config/i.test(command)) return null;
   const commands = simpleCommands(command);
 
-  // `skipApiWrite` is for the emergency pause only: it lifts the raw-HTTP-client rule and nothing else, so the
+  // `skipApiWrite` is for the emergency pause only: it lifts the two raw-HTTP-client rules and nothing else, so the
   // token rule below is still judged for the same command line.
-  const writer = opts.skipApiWrite === true ? undefined : commands.find(writesGithubApi);
+  const calls = opts.skipApiWrite === true ? [] : resolvedHttpCalls(command);
+  const writer =
+    opts.skipApiWrite === true ? undefined : (commands.find(writesGithubApi) ?? calls.find(resolvesToGithubWrite));
   if (writer !== undefined) {
     return {
       code: "GITHUB_API_VIA_HTTP_CLIENT",
@@ -247,6 +263,28 @@ export function checkNetworkRules(command: string, opts: { skipApiWrite?: boolea
             when: "To write to a repository",
             command: "gh api -X <METHOD> repos/<owner>/<repo>/… (or a gh verb with --repo <owner>/<repo>)",
             note: "gh writes are checked like any other publish",
+          },
+          { by: "person" },
+        ],
+      }),
+    };
+  }
+
+  if (calls.some(hidesDestination)) {
+    return {
+      code: "HTTP_CLIENT_DESTINATION_UNKNOWN",
+      reason: refusal({
+        code: "HTTP_CLIENT_DESTINATION_UNKNOWN",
+        what: "curl with a config file → destination could not be determined",
+        why:
+          "A curl config file can set the URL, the method and the body, and no destination could be read from the " +
+          "command line, so repo-aegis cannot rule out a write to the GitHub API",
+        approval: "No approval covers this",
+        fixes: [
+          {
+            by: "agent",
+            command: "curl --config <file> … https://<host>/<path>",
+            note: "the scheme and host written out in the command; a variable is fine if the same command assigns it a literal URL",
           },
           { by: "person" },
         ],

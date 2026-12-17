@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-17
+
+### Fixed
+
+- **`curl --config` to a host that is not GitHub is no longer refused as a GitHub API write.** `curl` with a config
+  file was refused as `GITHUB_API_VIA_HTTP_CLIENT` whenever its own words held no URL, so
+  `J=https://host/api; curl --config f "$J/x"` and a wrapper `c() { curl --config f "$@"; }; c https://host/x` were
+  refused whatever the host. The destination is now read through the variables the same command assigns literally and
+  the arguments of the functions it defines.
+- **A GitHub API write through a variable or a wrapper function is refused.** `U=https://api.github.com/…; curl -X POST
+  "$U"` and `c() { curl "$@"; }; c -X POST https://api.github.com/…` passed, because only the client's own words were
+  read.
+
+### Added
+
+- **`HTTP_CLIENT_DESTINATION_UNKNOWN`.** `curl` with a config file and no readable destination is still refused (the
+  file can carry the URL, the method and the body), but under its own code, which says the destination could not be
+  determined and to write the URL out. It was `GITHUB_API_VIA_HTTP_CLIENT`. A machine-wide pause lifts it too.
+
 ## [0.18.0] - 2026-12-09
 
 ### Added

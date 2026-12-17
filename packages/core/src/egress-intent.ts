@@ -3781,6 +3781,61 @@ export function commandFacts(command: string, depth = 0, budget: { bytes: number
   return out;
 }
 
+/**
+ * One step of a command line as {@link shellSteps} reports it: a command, or a bare assignment (`cmd: ""`), with
+ * the assignments on it and the function whose body it sits in. Nothing is expanded.
+ */
+export interface ShellStep {
+  cmd: string;
+  args: string[];
+  assigns: readonly { name: string; value: string; append: boolean }[];
+  /** The name of the enclosing `name() { … }`: the step runs when that function is called, not where it is written. */
+  fn?: string;
+}
+
+/**
+ * The commands {@link simpleCommands} lists, plus the bare assignments between them, each tagged with the function
+ * body it belongs to. For callers that follow variables and function arguments. Pure; never throws.
+ */
+export function shellSteps(command: string): ShellStep[] {
+  const steps: ShellStep[] = [];
+  walkCommands(command, 0, { bytes: 0 }, new Set(), new Map(), new Map(), [], { steps });
+  return steps;
+}
+
+/**
+ * Which function body each segment of one command text belongs to (undefined: none, or `outer` when the text is
+ * itself inside a body). A body runs from `name()` or `function name` to the `}` that closes its `{`.
+ */
+function functionBodies(segments: readonly Segment[], outer: string | undefined): (string | undefined)[] {
+  // Mutable scan state: the open function and its brace depth.
+  let open: string | undefined;
+  let depth = 0;
+  let awaiting = false;
+  return segments.map(seg => {
+    const keyword = !seg.funcDef && seg.tokens[0] === "function";
+    const name = seg.funcDef ? seg.tokens[0] : keyword ? seg.tokens[1] : undefined;
+    if (name !== undefined && open === undefined) {
+      open = name;
+      depth = 0;
+      awaiting = true;
+    }
+    const owner = open ?? outer;
+    const words = seg.tokens.slice(name === undefined ? 0 : keyword ? 2 : 1);
+    for (const w of words) {
+      if (!RESERVED_WORDS.has(w)) break;
+      if (w === "{") {
+        depth++;
+        awaiting = false;
+      } else if (w === "}") depth--;
+    }
+    // A body without braces (`name() ( … )`, whose parentheses the tokeniser drops): this segment only.
+    if (awaiting && words.length > 0) awaiting = false;
+    if (!awaiting && depth <= 0) open = undefined;
+    return owner;
+  });
+}
+
 /** Returns the `REPO_AEGIS_*` names set for the rest of the line by this text (so an `eval`'s caller can carry them on). */
 function walkCommands(
   command: string,
@@ -3790,6 +3845,7 @@ function walkCommands(
   wrapperNames: Map<string, string>,
   binds: Map<string, string>,
   out: CommandFact[],
+  trace?: { steps: ShellStep[]; fn?: string },
 ): string[] {
   if (typeof command !== "string" || command.length === 0 || depth > MAX_NEST_DEPTH) return [];
   // Every nested text counts against one budget for the whole line (issue #151, F1); past it, nested text
@@ -3803,14 +3859,22 @@ function walkCommands(
   try {
     const segments = tokenise(command);
     const wrapperBySegment = segments.map(seg => segmentPtyWrapper(seg, wrapperNames));
+    const bodies = trace === undefined ? [] : functionBodies(segments, trace.fn);
     segments.forEach((seg, idx) => {
+      const fn = bodies[idx];
+      const nested = trace && { steps: trace.steps, ...(fn !== undefined && { fn }) };
+      const step = (cmd: string, args: string[], assigned: readonly Assignment[]): void => {
+        trace?.steps.push({ cmd, args, assigns: assigned, ...(fn !== undefined && { fn }) });
+      };
       const rawTokens = seg.funcDef ? seg.tokens.slice(1) : seg.tokens;
       const tokens = stripRedirections(rawTokens);
       const assigns: Assignment[] = [];
       const resolved = resolveCommand(tokens, assigns);
       const segEnv = new Set<string>([...inherited, ...running, ...repoAegisNames(assigns.map(a => a.name))]);
-      for (const inner of segmentSubstitutions(seg, rawTokens)) walkCommands(inner, depth + 1, budget, segEnv, wrapperNames, binds, out);
+      for (const inner of segmentSubstitutions(seg, rawTokens)) walkCommands(inner, depth + 1, budget, segEnv, wrapperNames, binds, out, nested);
       if (resolved.nestedText !== undefined) {
+        // `J=x sh -c '… $J'`: the nested text sees the assignment, so it counts as a plain one.
+        if (assigns.length > 0) step("", [], assigns);
         const args = resolved.nestedArgs ?? [];
         let text = resolved.nestedText;
         if (args.length > 0) {
@@ -3821,7 +3885,7 @@ function walkCommands(
             text = `${resolved.nestedText}\n${args.slice(1).map(quoteWord).join(" ")}`;
           }
         }
-        const left = walkCommands(text, depth + 1, budget, segEnv, wrapperNames, binds, out);
+        const left = walkCommands(text, depth + 1, budget, segEnv, wrapperNames, binds, out, nested);
         // `eval` runs in this shell: what it exports is seen by the segments after it.
         if (resolved.isEval) running = [...running, ...left];
         return;
@@ -3831,12 +3895,14 @@ function walkCommands(
         const names = repoAegisNames(assigns.map(a => a.name));
         running = [...running, ...names];
         learnBindings(binds, assigns, "", []);
+        if (assigns.length > 0) step("", [], assigns);
         if (names.length > 0) out.push({ cmd: "", args: [], repoAegisEnv: [...segEnv], assignsRepoAegis: names });
         return;
       }
       const word = resolved.tokens[resolved.start]!;
       const cmd = boundProgram(word, binds) ?? baseName(word);
       const args = resolved.tokens.slice(resolved.start + 1);
+      step(cmd, args, assigns);
       running = [
         ...running,
         ...repoAegisNames([...exportedOverrideLabels(cmd, args), ...shellAssignedOverrideLabels(rawTokens, cmd, args)]),
@@ -3862,7 +3928,7 @@ function walkCommands(
         if (texts.length === 0 && seg.joinedBy === "|" && readsCommandsFromStdin(args) && idx > 0) {
           texts.push(...pipedText(segments[idx - 1]!));
         }
-        for (const t of texts) walkCommands(t, depth + 1, budget, segEnv, wrapperNames, binds, out);
+        for (const t of texts) walkCommands(t, depth + 1, budget, segEnv, wrapperNames, binds, out, nested);
       }
     });
   } catch {

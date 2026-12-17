@@ -219,10 +219,15 @@ a word. A person's own public write or merge through `dot gh` is judged at the
 `gh` shim, which `dot gh` hands a piped stderr, so the shim's terminal test
 never sees a person: such a call needs `REPO_AEGIS_EGRESS_HUMAN=1` or plain `gh`.
 
-Two further shape rules apply to the command text alone and are not part of the
+Three further shape rules apply to the command text alone and are not part of the
 per-intent table: `GITHUB_API_VIA_HTTP_CLIENT` (`curl` or `wget` writing to
-`api.github.com` or `uploads.github.com`) and `GH_AUTH_TOKEN_NETWORK` (`gh auth
-token` in a command that also makes a network call). For `git`, only a
+`api.github.com` or `uploads.github.com`), `HTTP_CLIENT_DESTINATION_UNKNOWN`
+(`curl` with a config file and no readable destination) and
+`GH_AUTH_TOKEN_NETWORK` (`gh auth token` in a command that also makes a network
+call). The first two read the destination through variables the same line assigns
+literally and the arguments of functions it defines; a variable stands for every
+value the line gives it, in any order. Without a config file, a write whose
+destination stays unresolved is allowed. For `git`, only a
 subcommand that can reach a remote counts: a positive list of local built-ins
 (`tag`, `log`, `status`, …) does not, and an alias, an unknown subcommand or a
 `-c` / `--config-env` / `--exec-path` option does. They are speed bumps, not
@@ -1065,7 +1070,7 @@ every agent and every human, with no repo-aegis involvement at all.
 | Agent registering an owner or upstream, or emptying the owner set, to undo rule h | `engagements add --personal-org\|--github-org`, `upstreams add`, `init --migrate-classify` and any change that leaves zero owners need a person at a terminal (`OWNER_ADD_NEEDS_TTY`, `OWNER_SET_EMPTY_NEEDS_TTY`); `install claude-md` adds Edit denies over the registry; every mutator validates in memory first (`REGISTRY_WOULD_BE_INVALID`) |
 | Agent steering the shim, the pre-push hook, `gh` or `git` through the environment, or through a state change earlier in the same command | Shape rules b′ (`EGRESS_ENV_OVERRIDE`) and b″ (`EGRESS_AFTER_STATE_CHANGE`) at the hook; below the hook this is residual (R2) |
 | Agent faking a person with a pty wrapper, a detached session or a text-level `approve` | `EGRESS_PTY_WRAPPER`, `AGENT_DETACHED_SESSION`, `AGENT_RAN_HUMAN_COMMAND`; process-ancestry check in `approve` and the owner adds. Advisory outside the agent sandbox (R12) |
-| Publishing without `gh` or `git`: a raw HTTP client against the GitHub API, or `gh auth token` next to a network call | `GITHUB_API_VIA_HTTP_CLIENT`, `GH_AUTH_TOKEN_NETWORK`; a speed bump (an interpreter's `-c` text still gets through) |
+| Publishing without `gh` or `git`: a raw HTTP client against the GitHub API, or `gh auth token` next to a network call | `GITHUB_API_VIA_HTTP_CLIENT`, `HTTP_CLIENT_DESTINATION_UNKNOWN`, `GH_AUTH_TOKEN_NETWORK`; a speed bump (an interpreter's `-c` text still gets through) |
 | Agent crashing the hook with a command line built to blow up (nested `sh -c '"$@"; "$@"' …` multiplies its text at every level), since a hook that dies does not block | Bounded expansion: 64 KiB per positional substitution, 4 MiB of nested text per line, at most 64 intents judged one by one plus every shape-rule label and one fail-closed intent for the rest; past a bound the segment is unresolved and fails closed |
 | A program written at run time (`bash x.sh`, a script written and run in one command) | Not visible to the hook, which reads command text only; the `gh` shim and the pre-push hook judge the real command when it runs (residual) |
 | Agent "fixing" a refused command by rewriting it silently | Hook is decision-only; `updatedInput` is never emitted |

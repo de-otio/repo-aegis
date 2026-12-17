@@ -403,14 +403,14 @@ export async function hookGuardEgress(opts: HookGuardEgressOptions): Promise<voi
 
     // R6 (plan §8.2): a raw HTTP client writing to the GitHub API, or `gh auth token` next to a network
     // call. Shape rules on the command text: no registry, no approval, and no `ask`.
-    // P1-E: a machine-wide pause lifts the raw-HTTP-client rule (it has no destination, so a repository-scoped pause
-    // does not), and ONLY that rule: `gh auth token` next to a network call stays refused, because it hands the
+    // P1-E: a machine-wide pause lifts the raw-HTTP-client rules (they have no repository destination, so a repository-scoped pause
+    // does not), and ONLY those: `gh auth token` next to a network call stays refused, because it hands the
     // person's credential to whatever the call reaches (an absolute path to gh gets round the shim). The rule is
     // judged again without the lifted one, so a command line that trips both is still refused. Read only when the
     // rule fired, so the common path does no I/O.
     let network = checkNetworkRules(command);
     let pausedNetwork: PauseState | null = null;
-    if (network !== null && network.code === "GITHUB_API_VIA_HTTP_CLIENT") {
+    if (network !== null && network.code !== "GH_AUTH_TOKEN_NETWORK") {
       pausedNetwork = pauseCoveringDestinations([]);
       if (pausedNetwork !== null) network = checkNetworkRules(command, { skipApiWrite: true });
     }
